@@ -23,6 +23,7 @@ import {
 } from '@/lib/study/cloze';
 import type { Card } from '@/lib/store/types';
 import { useActions, useData } from '@/lib/store/store';
+import { useCountsToday } from '@/hooks/use-counts-today';
 import { useTheme } from '@/hooks/use-theme';
 import { tapLight, tapSuccess } from '@/lib/util/haptics';
 
@@ -123,6 +124,8 @@ export default function StudySession() {
   const [typed, setTyped] = useState('');
   const [checked, setChecked] = useState(false);
   const [correct, setCorrect] = useState(0);
+
+  useCountsToday(cards.length > 0, index);
 
   const finished = !!deck && cards.length > 0 && index >= cards.length;
   useEffect(() => {

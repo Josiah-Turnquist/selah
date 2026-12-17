@@ -14,7 +14,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Animated,
-  AppState,
   Easing,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -69,6 +68,7 @@ import {
   type WordRange,
 } from '@/lib/bible/phrases';
 import { formatRef, formatVerseRange, refKey } from '@/lib/bible/refs';
+import { useCountsToday } from '@/hooks/use-counts-today';
 import { useColorSchemeEffective, useTheme } from '@/hooks/use-theme';
 import { useActions, useData } from '@/lib/store/store';
 import type { Note } from '@/lib/store/types';
@@ -260,19 +260,7 @@ export function Reader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [translation, bookId, chapter, attempt]);
 
-  // Having a chapter open in front of you counts as reading today. The Read tab
-  // stays open for days, so that includes coming back to the app on a new one.
-  const { recordRead } = actions;
-  useFocusEffect(
-    useCallback(() => {
-      if (status !== 'ready') return;
-      recordRead();
-      const sub = AppState.addEventListener('change', (s) => s === 'active' && recordRead());
-      return () => sub.remove();
-      // Each new chapter counts too, for reading on past midnight.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [status, recordRead, bookId, chapter]),
-  );
+  useCountsToday(status === 'ready', `${bookId}:${chapter}`);
 
   useEffect(() => {
     if (targetVerse && status === 'ready') {
@@ -908,6 +896,9 @@ export function Reader({
         ) : null}
       </Animated.View>
 
+      {/* keeps the clock and battery readable once the header has slid away */}
+      <View style={[styles.statusBar, { height: insets.top, backgroundColor: theme.background }]} />
+
       {/* selection action bar (non-modal, so verses stay tappable) */}
       {selecting ? (
         <View
@@ -1042,6 +1033,7 @@ function ActionBtn({ icon: Icon, label, onPress }: { icon: IconType; label: stri
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   headerWrap: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
+  statusBar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 11, pointerEvents: 'none' },
   progressTrack: { height: 2.5, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', overflow: 'hidden' },
   progressBar: { height: 2.5, width: '100%', transformOrigin: 'left' },
   chapterTitle: { fontFamily: Fonts.serif, fontSize: 27, lineHeight: 34, fontWeight: '500', letterSpacing: -0.3 },

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, ChevronRight, X } from 'lucide-react-native';
+import { Check, X } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,9 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 
 import { NotificationWarning } from '@/components/notification-warning';
-import { OfflineDownload } from '@/components/offline-download';
 import { ThemedText } from '@/components/themed-text';
-import { TranslationSheet } from '@/components/translation-sheet';
+import { TranslationSettings } from '@/components/translation-settings';
 import {
   apiConfigured,
   createAccount,
@@ -26,7 +25,6 @@ import { Button, Card, IconButton } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { DEFAULT_PALETTE, MaxContentWidth, PALETTES, PALETTE_META, Radius, Spacing } from '@/constants/theme';
-import { translationName } from '@/lib/bible/translations';
 import { cancelReminders, ensureNotificationPermission, formatHour, scheduleDailyReminder } from '@/lib/notifications';
 import { useActions, useData } from '@/lib/store/store';
 import { useColorSchemeEffective, useTheme } from '@/hooks/use-theme';
@@ -39,7 +37,6 @@ export default function Settings() {
   const theme = useTheme();
   const scheme = useColorSchemeEffective();
   const currentPalette = data.settings.theme ?? DEFAULT_PALETTE;
-  const [showTranslation, setShowTranslation] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const scale = data.settings.readerFontScale;
   const toast = useToast();
@@ -184,20 +181,7 @@ export default function Settings() {
         </View>
 
         <Label>Translation</Label>
-        <Card onPress={() => setShowTranslation(true)}>
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <ThemedText type="h3">{data.settings.translation}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {translationName(data.settings.translation)}
-              </ThemedText>
-            </View>
-            <ChevronRight size={20} color={theme.textSecondary} />
-          </View>
-        </Card>
-
-        <Label>Offline</Label>
-        <OfflineDownload />
+        <TranslationSettings />
 
         <Label>Reader text size</Label>
         <Card>
@@ -290,13 +274,6 @@ export default function Settings() {
           </ThemedText>
         </Pressable>
       </ScrollView>
-
-      <TranslationSheet
-        visible={showTranslation}
-        onClose={() => setShowTranslation(false)}
-        value={data.settings.translation}
-        onSelect={actions.setTranslation}
-      />
 
       <Sheet
         visible={showRestore}
@@ -410,7 +387,6 @@ const styles = StyleSheet.create({
   swatchBar: { height: 6, width: '70%', borderRadius: 3 },
   swatchDot: { width: 14, height: 14, borderRadius: 7 },
   themeNameRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  row: { flexDirection: 'row', alignItems: 'center' },
   fontRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   reminderRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   kv: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },

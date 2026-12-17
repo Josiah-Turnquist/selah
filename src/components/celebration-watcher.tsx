@@ -1,8 +1,8 @@
 /**
- * Watches the reading streak and fires a celebration the moment it crosses a
+ * Watches the daily streak and fires a celebration the moment it crosses a
  * milestone. Already-achieved milestones (from past sessions) are seeded as
  * "seen" on mount, so we only celebrate streaks earned during this session —
- * which, since a day is only recorded by opening a chapter, is always live.
+ * which, since a day is only recorded by opening a chapter or deck, is always live.
  */
 
 import { Flame } from 'lucide-react-native';
@@ -20,7 +20,7 @@ function streakLine(m: number): string {
   if (m >= 50) return 'Fifty days steady in Scripture.';
   if (m >= 30) return 'A month of daily time in the Word.';
   if (m >= 14) return 'Two weeks strong. The habit is taking root.';
-  if (m >= 7) return 'A full week of daily reading. Well done.';
+  if (m >= 7) return 'A full week in the Word. Well done.';
   return 'Three days in a row. A good beginning.';
 }
 
