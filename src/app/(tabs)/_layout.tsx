@@ -1,44 +1,62 @@
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
-import { BookOpen, CalendarCheck, GraduationCap, HeartHandshake } from 'lucide-react-native';
-import { forwardRef, useEffect, useRef } from 'react';
+import { BookOpen, CalendarCheck, GraduationCap, HeartHandshake, House } from 'lucide-react-native';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import type { IconType } from '@/components/ui/primitives';
+import { HideTabBarContext } from '@/components/ui/tab-bar';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function TabsLayout() {
+  const [hidden, setHidden] = useState(false);
   return (
-    <Tabs>
-      <TabSlot />
-      <TabList asChild>
-        <TabBar>
-          <TabTrigger name="read" href="/read" asChild>
-            <TabItem icon={BookOpen} label="Read" />
-          </TabTrigger>
-          <TabTrigger name="plans" href="/plans" asChild>
-            <TabItem icon={CalendarCheck} label="Plans" />
-          </TabTrigger>
-          <TabTrigger name="pray" href="/pray" asChild>
-            <TabItem icon={HeartHandshake} label="Pray" />
-          </TabTrigger>
-          <TabTrigger name="study" href="/study" asChild>
-            <TabItem icon={GraduationCap} label="Study" />
-          </TabTrigger>
-        </TabBar>
-      </TabList>
-    </Tabs>
+    <HideTabBarContext value={setHidden}>
+      <Tabs>
+        <TabSlot />
+        <TabList asChild>
+          <TabBar hidden={hidden}>
+            <TabTrigger name="home" href="/home" asChild>
+              <TabItem icon={House} label="Home" />
+            </TabTrigger>
+            <TabTrigger name="read" href="/read" asChild>
+              <TabItem icon={BookOpen} label="Read" />
+            </TabTrigger>
+            <TabTrigger name="plans" href="/plans" asChild>
+              <TabItem icon={CalendarCheck} label="Plans" />
+            </TabTrigger>
+            <TabTrigger name="pray" href="/pray" asChild>
+              <TabItem icon={HeartHandshake} label="Pray" />
+            </TabTrigger>
+            <TabTrigger name="study" href="/study" asChild>
+              <TabItem icon={GraduationCap} label="Study" />
+            </TabTrigger>
+          </TabBar>
+        </TabList>
+      </Tabs>
+    </HideTabBarContext>
   );
 }
 
-const TabBar = forwardRef<View, ViewProps>(function TabBar({ children, ...rest }, ref) {
+const TabBar = forwardRef<View, ViewProps & { hidden?: boolean }>(function TabBar({ children, hidden, ...rest }, ref) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const [height, setHeight] = useState(120);
+  const tuck = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(tuck, {
+      toValue: hidden ? 1 : 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [hidden, tuck]);
   return (
-    <View
+    <Animated.View
       ref={ref}
+      onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
       {...rest}
       style={[
         styles.barWrap,
@@ -46,11 +64,12 @@ const TabBar = forwardRef<View, ViewProps>(function TabBar({ children, ...rest }
           backgroundColor: theme.card,
           borderTopColor: theme.border,
           paddingBottom: Math.max(insets.bottom, Spacing.three),
-          pointerEvents: 'box-none',
+          pointerEvents: hidden ? 'none' : 'box-none',
+          transform: [{ translateY: tuck.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }],
         },
       ]}>
       <View style={styles.barInner}>{children}</View>
-    </View>
+    </Animated.View>
   );
 });
 

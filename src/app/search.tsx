@@ -1,6 +1,6 @@
 /**
  * Full-text Bible search (Bolls `find` API) in the user's current translation.
- * Reached from the Read tab header; tapping a result opens the reader at that
+ * Reached from the Home tab header; tapping a result opens the reader at that
  * verse. Query terms are bolded inline in each result.
  */
 

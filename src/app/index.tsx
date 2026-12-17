@@ -4,5 +4,5 @@ import { useData } from '@/lib/store/store';
 
 export default function Index() {
   const data = useData();
-  return <Redirect href={data.settings.onboarded ? '/read' : '/onboarding'} />;
+  return <Redirect href={data.settings.onboarded ? '/home' : '/onboarding'} />;
 }
