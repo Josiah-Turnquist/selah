@@ -23,13 +23,19 @@ export const TRANSLATIONS: Translation[] = [
   { short: 'LSV', name: 'Literal Standard Version', publicDomain: true },
   // Widely-used modern versions (served by Bolls; licensing belongs to publishers).
   { short: 'ESV', name: 'English Standard Version', publicDomain: false },
-  { short: 'NIV', name: 'New International Version (1984)', publicDomain: false },
   { short: 'NLT', name: 'New Living Translation', publicDomain: false },
   { short: 'NASB', name: 'New American Standard Bible', publicDomain: false },
   { short: 'CSB17', name: 'Christian Standard Bible', publicDomain: false },
   { short: 'AMP', name: 'Amplified Bible', publicDomain: false },
   { short: 'MSG', name: 'The Message', publicDomain: false },
 ];
+
+/**
+ * Translations the app used to offer, and what their readers move to. The NIV
+ * went in December 2026: bolls.life was made to withdraw it, and serves a
+ * notice about that in place of every verse.
+ */
+export const RETIRED: Record<string, string> = { NIV: 'BSB' };
 
 const BY_SHORT = new Map(TRANSLATIONS.map((t) => [t.short, t]));
 

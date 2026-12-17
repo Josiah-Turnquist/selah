@@ -20,6 +20,7 @@ import { Colors, DEFAULT_PALETTE, type Appearance, type HighlightColor, type Pal
 import { refKey } from '@/lib/bible/refs';
 import type { Cycle } from '@/lib/cycle';
 import type { PlanTemplate } from '@/lib/plans/templates';
+import { RETIRED } from '@/lib/bible/translations';
 import { presetToDeck, type PresetDeck } from '@/lib/store/preset-decks';
 import { defaultData } from '@/lib/store/seed';
 import { applyGrade, type Grade } from '@/lib/store/srs';
@@ -35,11 +36,25 @@ import {
   type PhraseHighlight,
   type PrayerList,
   type ReaderWeight,
+  type Settings,
 } from '@/lib/store/types';
 import { addDays, localDayKey } from '@/lib/util/date';
 import { uid } from '@/lib/util/id';
 
 const STORAGE_KEY = 'selah:data:v1';
+
+/** Move anyone reading or comparing a withdrawn translation onto its replacement. */
+function retireTranslations(s: Settings): Settings {
+  const translation = RETIRED[s.translation] ?? s.translation;
+  const compare = s.compareTranslation ? (RETIRED[s.compareTranslation] ?? s.compareTranslation) : null;
+  if (translation === s.translation && compare === s.compareTranslation) return s;
+  return {
+    ...s,
+    translation,
+    compareTranslation: compare === translation ? null : compare,
+    retiredTranslation: translation !== s.translation ? s.translation : (s.compareTranslation ?? undefined),
+  };
+}
 
 /**
  * Forward-migrate persisted data WITHOUT ever discarding it. Because everything
@@ -55,7 +70,7 @@ function hydrateParsed(p: any): AppData {
   if (!p || typeof p !== 'object') return base;
   return {
     version: DATA_VERSION,
-    settings: { ...base.settings, ...(p.settings && typeof p.settings === 'object' ? p.settings : {}) },
+    settings: retireTranslations({ ...base.settings, ...(p.settings && typeof p.settings === 'object' ? p.settings : {}) }),
     lastRead: p.lastRead ?? base.lastRead,
     highlights: p.highlights && typeof p.highlights === 'object' ? p.highlights : {},
     phrases: Array.isArray(p.phrases) ? p.phrases : [],
@@ -89,6 +104,7 @@ export type Actions = {
   // settings + reading position
   setTranslation: (short: string) => void;
   setCompareTranslation: (short: string | null) => void;
+  dismissRetiredTranslation: () => void;
   setFontScale: (scale: number) => void;
   setReaderWeight: (weight: ReaderWeight) => void;
   setParagraphMode: (on: boolean) => void;
@@ -207,6 +223,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((p) => ({ ...p, settings: { ...p.settings, translation } })),
       setCompareTranslation: (compareTranslation) =>
         update((p) => ({ ...p, settings: { ...p.settings, compareTranslation } })),
+      dismissRetiredTranslation: () =>
+        update((p) => ({ ...p, settings: { ...p.settings, retiredTranslation: undefined } })),
       setFontScale: (readerFontScale) =>
         update((p) => ({ ...p, settings: { ...p.settings, readerFontScale } })),
       setReaderWeight: (readerWeight) =>

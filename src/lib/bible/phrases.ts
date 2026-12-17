@@ -3,7 +3,7 @@
  * the reader owns rendering.
  *
  * A phrase is tied to the translation it was made in: "loved the world" sits at
- * different words in the NIV. Elsewhere the whole verse carries its colour, so
+ * different words in the ESV. Elsewhere the whole verse carries its colour, so
  * a highlight never seems to vanish when you switch translations.
  */
 

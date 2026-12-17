@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ChapterPicker } from '@/components/chapter-picker';
+import { RetiredTranslation } from '@/components/retired-translation';
 import { ThemedText } from '@/components/themed-text';
 import { TranslationSheet } from '@/components/translation-sheet';
 import { Card, IconButton } from '@/components/ui/primitives';
@@ -115,6 +116,7 @@ export default function ReadScreen() {
       <SectionLabel>New Testament</SectionLabel>
       <BookGrid books={BOOKS.filter((b) => b.testament === 'NT')} onPick={setPickerBook} />
 
+      <RetiredTranslation />
       <TranslationSheet
         visible={showTranslation}
         onClose={() => setShowTranslation(false)}

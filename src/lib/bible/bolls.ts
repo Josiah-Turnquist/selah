@@ -176,15 +176,32 @@ export function peekChapter(translation: string, bookId: number, chapter: number
   return memory.get(cacheKey(translation, bookId, chapter));
 }
 
-export async function getChapter(
-  translation: string,
-  bookId: number,
-  chapter: number,
-): Promise<Verse[]> {
+// Chapters on their way, so asking twice at once costs one request.
+const loading = new Map<string, Promise<Verse[]>>();
+
+export async function getChapter(translation: string, bookId: number, chapter: number): Promise<Verse[]> {
   const key = cacheKey(translation, bookId, chapter);
   const hot = memory.get(key);
   if (hot) return hot;
+  let load = loading.get(key);
+  if (!load) {
+    load = loadChapter(key, translation, bookId, chapter).finally(() => loading.delete(key));
+    loading.set(key, load);
+  }
+  return load;
+}
 
+/** Fetch, waiting a little and trying again through dropped connections and rate limits. */
+async function fetchPatiently(url: string): Promise<Response> {
+  for (const wait of [600, 2500]) {
+    const res = await fetchWithTimeout(url).catch(() => null);
+    if (res && res.status !== 429 && res.status < 500) return res;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  return fetchWithTimeout(url);
+}
+
+async function loadChapter(key: string, translation: string, bookId: number, chapter: number): Promise<Verse[]> {
   try {
     const stored = await AsyncStorage.getItem(key);
     if (stored) {
@@ -199,16 +216,15 @@ export async function getChapter(
   }
 
   const url = `${BASE}/get-text/${encodeURIComponent(translation)}/${bookId}/${chapter}/`;
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(url);
-  } catch {
-    res = await fetchWithTimeout(url); // one retry for a transient drop or timeout
-  }
+  const res = await fetchPatiently(url);
   if (!res.ok) throw new Error(`Couldn't load that chapter (${res.status})`);
   const json = (await res.json()) as unknown;
   if (!Array.isArray(json)) throw new Error("Couldn't load that chapter");
-  const verses = parseChapter(json as { verse: number; text: string }[]);
+  const raw = json as { verse: number; text: string }[];
+  // A withdrawn translation comes back as the same notice on every verse.
+  // Never show that as Scripture, and never save it.
+  if (raw.length > 2 && raw.every((v) => v.text === raw[0].text)) throw new Error('That translation isn’t available');
+  const verses = parseChapter(raw);
 
   memory.set(key, verses);
   AsyncStorage.setItem(key, JSON.stringify(verses)).catch(() => {});
