@@ -61,7 +61,7 @@ export default function HomeScreen() {
         <View style={styles.streak}>
           <Flame size={15} color={theme.ember} />
           <ThemedText type="small" themeColor="ember" style={{ fontWeight: '600' }}>
-            {streak}-day reading streak
+            {streak}-day streak
           </ThemedText>
         </View>
       ) : null}

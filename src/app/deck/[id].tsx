@@ -13,6 +13,7 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { Segmented } from '@/components/ui/segmented';
 import { STAGES, dueCount, isDue, stageLabel } from '@/lib/store/srs';
 import { useActions, useData } from '@/lib/store/store';
+import { useCountsToday } from '@/hooks/use-counts-today';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function DeckDetail() {
@@ -31,6 +32,7 @@ export default function DeckDetail() {
   const [scope, setScope] = useState<'new' | 'review' | 'all'>('review');
 
   const deck = data.decks.find((d) => d.id === id);
+  useCountsToday(!!deck?.cards.length);
   if (!deck) {
     return (
       <SafeAreaView style={[styles.flex, styles.center, { backgroundColor: theme.background }]}>

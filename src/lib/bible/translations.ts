@@ -42,3 +42,20 @@ const BY_SHORT = new Map(TRANSLATIONS.map((t) => [t.short, t]));
 export function translationName(short: string): string {
   return BY_SHORT.get(short)?.name ?? short;
 }
+
+/**
+ * The few translations worth listing for someone: what they're reading and
+ * comparing, then the ones they chose lately, then whichever they've read most
+ * (chapters stay saved once opened). `keep` lists one however far down it falls.
+ */
+export function shortlist(
+  settings: { translation: string; compareTranslation: string | null; recentTranslations?: string[] },
+  savedChapters: Record<string, number>,
+  keep: (short: string) => boolean,
+): string[] {
+  const mostRead = Object.keys(savedChapters).sort((a, b) => savedChapters[b] - savedChapters[a]);
+  const used = [settings.translation, settings.compareTranslation, ...(settings.recentTranslations ?? []), ...mostRead];
+  return [...new Set(used)]
+    .filter((t): t is string => !!t && BY_SHORT.has(t))
+    .filter((t, i) => i < 4 || keep(t));
+}

@@ -16,6 +16,7 @@ export type Settings = {
   appearance: Appearance;
   reminderHour: number | null; // 0–23, or null when off
   onboarded: boolean;
+  recentTranslations?: string[]; // ones they've switched to or compared with, newest first
   retiredTranslation?: string; // moved off a withdrawn translation; cleared once they've been told
 };
 
@@ -139,7 +140,7 @@ export type AppData = {
   prayerLists: PrayerList[];
   decks: Deck[];
   friends: Friend[];
-  readDays: string[]; // YYYY-MM-DD days a chapter was opened
+  readDays: string[]; // YYYY-MM-DD days a chapter or study deck was opened
   account?: Account | null; // anonymous sync identity; null until first sync
 };
 

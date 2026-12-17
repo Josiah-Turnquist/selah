@@ -43,6 +43,10 @@ import { uid } from '@/lib/util/id';
 
 const STORAGE_KEY = 'selah:data:v1';
 
+/** Recently used translations once `short` is picked, keeping the one being read until now. */
+const withRecent = (s: Settings, short: string): string[] =>
+  [...new Set([short, s.translation, ...(s.recentTranslations ?? [])])].slice(0, 5);
+
 /** Move anyone reading or comparing a withdrawn translation onto its replacement. */
 function retireTranslations(s: Settings): Settings {
   const translation = RETIRED[s.translation] ?? s.translation;
@@ -220,9 +224,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     return {
       setTranslation: (translation) =>
-        update((p) => ({ ...p, settings: { ...p.settings, translation } })),
+        update((p) => ({
+          ...p,
+          settings: { ...p.settings, translation, recentTranslations: withRecent(p.settings, translation) },
+        })),
       setCompareTranslation: (compareTranslation) =>
-        update((p) => ({ ...p, settings: { ...p.settings, compareTranslation } })),
+        update((p) => ({
+          ...p,
+          settings: {
+            ...p.settings,
+            compareTranslation,
+            recentTranslations: compareTranslation
+              ? withRecent(p.settings, compareTranslation)
+              : p.settings.recentTranslations,
+          },
+        })),
       dismissRetiredTranslation: () =>
         update((p) => ({ ...p, settings: { ...p.settings, retiredTranslation: undefined } })),
       setFontScale: (readerFontScale) =>
