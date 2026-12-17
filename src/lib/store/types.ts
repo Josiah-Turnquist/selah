@@ -16,6 +16,7 @@ export type Settings = {
   appearance: Appearance;
   reminderHour: number | null; // 0–23, or null when off
   onboarded: boolean;
+  retiredTranslation?: string; // moved off a withdrawn translation; cleared once they've been told
 };
 
 export type Highlight = { color: HighlightColor; createdAt: number };
