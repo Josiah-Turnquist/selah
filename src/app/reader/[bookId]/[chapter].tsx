@@ -28,6 +28,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { BookNav } from '@/components/book-nav';
 import { DeckPicker } from '@/components/deck-picker';
+import { ScriptureText, canSelectWords, type ScriptureTap, type ScriptureTextRef } from '@/components/scripture-text';
 import { ThemedText } from '@/components/themed-text';
 import { TranslationSheet } from '@/components/translation-sheet';
 import { TextField } from '@/components/ui/field';
@@ -47,9 +48,24 @@ import {
 } from '@/constants/theme';
 import { BOOKS, bookById } from '@/lib/bible/books';
 import { getChapter, peekChapter, prefetchChapter, type Verse } from '@/lib/bible/bolls';
+import {
+  addPhrase,
+  clearWords,
+  contains,
+  dropPhrases,
+  erasePhrases,
+  locate,
+  overlaps,
+  phraseVerseColors,
+  rangeText,
+  splitVerse,
+  verseWords,
+  wholeVerses,
+  type ChapterText,
+  type WordRange,
+} from '@/lib/bible/phrases';
 import { formatRef, formatVerseRange, refKey } from '@/lib/bible/refs';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useTheme } from '@/hooks/use-theme';
+import { useColorSchemeEffective, useTheme } from '@/hooks/use-theme';
 import { useActions, useData } from '@/lib/store/store';
 import type { Note } from '@/lib/store/types';
 import { hasPassage, type Passage } from '@/lib/study/deck-choices';
@@ -107,7 +123,7 @@ export default function ReaderScreen() {
   const theme = useTheme();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const scheme = useColorSchemeEffective();
   const translation = data.settings.translation;
   const compareTranslation =
     data.settings.compareTranslation && data.settings.compareTranslation !== translation
@@ -122,7 +138,11 @@ export default function ReaderScreen() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() =>
     peekChapter(translation, bookId, chapter) ? 'ready' : 'loading',
   );
+  // Either whole verses are selected (by tapping) or a run of words (by holding).
   const [selected, setSelected] = useState<number[]>([]);
+  const [phrase, setPhrase] = useState<WordRange | null>(null);
+  // The highlight that was tapped to pick it back up, as it was before any resizing.
+  const [editing, setEditing] = useState<WordRange | null>(null);
   const [sheet, setSheet] = useState<'note' | 'deck' | null>(null);
   const [noteText, setNoteText] = useState('');
   const [flash, setFlash] = useState<number | null>(null);
@@ -132,6 +152,10 @@ export default function ReaderScreen() {
   const [compareMap, setCompareMap] = useState<Record<number, string>>({});
   const [openNotes, setOpenNotes] = useState<Set<number>>(() => new Set());
 
+  const textRef = useRef<ScriptureTextRef>(null);
+  const selectingWords = useRef(false);
+  const verseTops = useRef<Record<string, number>>({});
+  const textTop = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
   const offsets = useRef<Record<number, number>>({});
   const scrolled = useRef(false);
@@ -168,6 +192,9 @@ export default function ReaderScreen() {
   useEffect(() => {
     let active = true;
     setSelected([]);
+    setPhrase(null);
+    setEditing(null);
+    selectingWords.current = false;
     setSheet(null);
     setOpenNotes(new Set());
     offsets.current = {};
@@ -242,18 +269,43 @@ export default function ReaderScreen() {
     tapLight();
     setSelected((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v].sort((a, b) => a - b)));
   };
+  const deselect = () => {
+    setSelected([]);
+    setPhrase(null);
+    setEditing(null);
+    selectingWords.current = false;
+    textRef.current?.clearSelection();
+  };
+
+  const text = useMemo<ChapterText>(
+    () => ({ bookId, chapter, translation, words: new Map(verses.map((v) => [v.verse, verseWords(v)])) }),
+    [bookId, chapter, translation, verses],
+  );
+  // Words that add up to whole verses are just those verses; otherwise `part`
+  // is the run of words and `chosen` the verses it touches.
+  const whole = phrase ? wholeVerses(text, phrase) : null;
+  const part = phrase && !whole ? phrase : null;
+  const chosen = phrase
+    ? (whole ?? [...text.words.keys()].filter((v) => v >= phrase.verse && v <= phrase.endVerse))
+    : selected;
 
   const selectionLabel =
-    selected.length === 0
+    chosen.length === 0
       ? ''
-      : selected.length === 1
-        ? formatRef(bookId, chapter, selected[0])
-        : `${book?.name} ${chapter}:${formatVerseRange(selected)}`;
-  const selectedText = () => selected.map((v) => verseText(v)).join(' ');
+      : chosen.length === 1
+        ? formatRef(bookId, chapter, chosen[0])
+        : `${book?.name} ${chapter}:${formatVerseRange(chosen)}`;
+  const selectedText = () => (part ? rangeText(text, part) : chosen.map((v) => verseText(v)).join(' '));
+  const cardLabel = part ? `${selectionLabel} (part)` : selectionLabel;
   const passage: Passage | null =
-    selected.length === 0
+    chosen.length === 0
       ? null
-      : { label: selectionLabel, ref: { bookId, chapter, verse: selected[0] }, verses: selected.length };
+      : {
+          label: cardLabel,
+          ref: { bookId, chapter, verse: chosen[0] },
+          verses: chosen.length,
+          part: part ? rangeText(text, part) : undefined,
+        };
 
   const chapterNotes = useMemo(() => {
     const map = new Map<number, Note>();
@@ -263,60 +315,149 @@ export default function ReaderScreen() {
     return map;
   }, [data.notes, bookId, chapter]);
 
-  const noteVerse = selected.length === 1 ? selected[0] : null;
+  const noteVerse = chosen.length === 1 ? chosen[0] : null;
   const existingNote = noteVerse != null ? chapterNotes.get(noteVerse) : undefined;
 
+  // The colour each verse carries as a whole: its own highlight, or a phrase
+  // that can't be shown word for word here (made in another translation, or no
+  // native text view on this build).
+  const verseColors = useMemo(() => {
+    const colors = phraseVerseColors(data.phrases, text, canSelectWords);
+    for (const v of text.words.keys()) {
+      const own = data.highlights[refKey(bookId, chapter, v)];
+      if (own) colors.set(v, own.color);
+    }
+    return colors;
+  }, [data.phrases, data.highlights, text, bookId, chapter]);
+  const phrases = useMemo(
+    () =>
+      data.phrases
+        .map((p) => ({ color: p.color, createdAt: p.createdAt, range: locate(p, text) }))
+        .filter((p): p is typeof p & { range: WordRange } => p.range != null)
+        .sort((a, b) => a.createdAt - b.createdAt),
+    [data.phrases, text],
+  );
+  const marks = useMemo(
+    () => [
+      ...[...verseColors].map(([v, c]) => ({ verse: v, start: 0, endVerse: v, end: text.words.get(v)?.length ?? 0, color: highlightBg(c, scheme) })),
+      ...phrases.map((p) => ({ ...p.range, color: highlightBg(p.color, scheme) })),
+    ],
+    [verseColors, phrases, text, scheme],
+  );
+
   const swatchActive = (c: (typeof HIGHLIGHT_COLORS)[number]) =>
-    selected.length > 0 && selected.every((v) => data.highlights[refKey(bookId, chapter, v)]?.color === c);
+    chosen.length > 0 &&
+    (chosen.every((v) => verseColors.get(v) === c) ||
+      (phrase != null && phrases.some((p) => p.color === c && contains(p.range, phrase))));
+  const removeHighlight = () => {
+    if (part) {
+      // Rubbing out some words of a highlighted verse leaves the rest of it coloured.
+      const under = chosen.map((v) => [v, data.highlights[refKey(bookId, chapter, v)]?.color] as const);
+      under.forEach(([v, color]) => color && actions.setHighlight(bookId, chapter, v, null));
+      actions.editPhrases((all) =>
+        clearWords(
+          under.reduce((list, [v, color]) => (color ? splitVerse(list, v, color, text) : list), all),
+          part,
+          text,
+        ),
+      );
+    } else {
+      chosen.forEach((v) => actions.setHighlight(bookId, chapter, v, null));
+      actions.editPhrases((all) => dropPhrases(all, bookId, chapter, chosen));
+    }
+  };
   const applyHighlight = (c: (typeof HIGHLIGHT_COLORS)[number]) => {
-    const turnOff = swatchActive(c);
-    selected.forEach((v) => actions.setHighlight(bookId, chapter, v, turnOff ? null : c));
+    const resized = part && editing && overlaps(editing, part) && !(contains(editing, part) && contains(part, editing));
+    if (resized) actions.editPhrases((all) => addPhrase(erasePhrases(all, editing, text), part, c, text));
+    else if (swatchActive(c)) removeHighlight();
+    else if (part) actions.editPhrases((all) => addPhrase(all, part, c, text));
+    else {
+      // Dragging across a whole verse paints over what's there; tapping one
+      // colours beneath any phrases already picked out in it.
+      if (phrase) actions.editPhrases((all) => erasePhrases(all, phrase, text));
+      chosen.forEach((v) => actions.setHighlight(bookId, chapter, v, c));
+    }
     tapSuccess();
-    setSelected([]);
+    deselect();
     setSheet(null);
   };
   const clearHighlight = () => {
-    selected.forEach((v) => actions.setHighlight(bookId, chapter, v, null));
-    setSelected([]);
+    removeHighlight();
+    deselect();
     setSheet(null);
+  };
+
+  const onSelectWords = (range: WordRange | null) => {
+    // Typing a note takes focus from the text, which drops iOS's selection; ours stands.
+    if (!range && sheet) return;
+    selectingWords.current = range != null;
+    setPhrase(range);
+    if (range) setSelected([]);
+    else setEditing(null);
+  };
+  const onTapText = ({ kind, verse, offset = -1 }: ScriptureTap) => {
+    if (kind === 'marker') return toggleNote(verse);
+    if (kind === 'note') return editNote(verse);
+    const here: WordRange = { verse, start: offset, endVerse: verse, end: offset + 1 };
+    const hit = offset >= 0 && selected.length === 0 ? phrases.findLast((p) => contains(p.range, here)) : undefined;
+    if (!hit) return toggleVerse(verse);
+    tapLight();
+    setEditing(hit.range);
+    textRef.current?.select(hit.range.verse, hit.range.start, hit.range.endVerse, hit.range.end);
+  };
+  const scrollToTarget = () => {
+    const top = targetVerse ? verseTops.current[targetVerse] : undefined;
+    if (top == null || scrolled.current) return;
+    scrolled.current = true;
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(0, textTop.current + top - 90), animated: true }));
   };
 
   const openNote = () => {
     setNoteText(existingNote?.text ?? '');
     setSheet('note');
   };
+  const editNote = (verse: number) => {
+    setSelected([verse]);
+    setNoteText(chapterNotes.get(verse)?.text ?? '');
+    setSheet('note');
+  };
+  // Backing out of a sheet puts you back where you were, words still selected.
+  const closeSheet = () => {
+    setSheet(null);
+    if (phrase) textRef.current?.select(phrase.verse, phrase.start, phrase.endVerse, phrase.end);
+  };
   const saveNote = () => {
     if (noteVerse != null) actions.upsertNote(bookId, chapter, noteVerse, noteText);
-    setSelected([]);
+    deselect();
     setSheet(null);
   };
   const addToDeck = (deckId: string, title: string) => {
     const deck = data.decks.find((d) => d.id === deckId);
-    setSelected([]);
+    deselect();
     setSheet(null);
     if (deck && passage && hasPassage(deck, passage)) {
       toast(`Already in ${title}`);
       return;
     }
-    actions.addCard(deckId, selectionLabel, selectedText(), { bookId, chapter, verse: selected[0] });
+    actions.addCard(deckId, cardLabel, selectedText(), { bookId, chapter, verse: chosen[0] });
     tapSuccess();
     toast(`Added to ${title}`);
   };
   const copy = async () => {
     await Clipboard.setStringAsync(`${selectedText()}\n— ${selectionLabel} (${translation})`);
-    setSelected([]);
+    deselect();
     setSheet(null);
-    toast(selected.length > 1 ? 'Passage copied' : 'Verse copied');
+    toast(part ? 'Copied' : chosen.length > 1 ? 'Passage copied' : 'Verse copied');
   };
   const share = async () => {
-    const text = `${selectedText()}\n— ${selectionLabel} (${translation})`;
+    const message = `${selectedText()}\n— ${selectionLabel} (${translation})`;
     try {
-      await Share.share({ message: text });
+      await Share.share({ message });
     } catch {
-      await Clipboard.setStringAsync(text);
+      await Clipboard.setStringAsync(message);
       toast('Copied to clipboard');
     }
-    setSelected([]);
+    deselect();
     setSheet(null);
   };
 
@@ -329,7 +470,7 @@ export default function ReaderScreen() {
 
   const go = (n: Neighbor) => {
     if (!n) return;
-    setSelected([]);
+    deselect();
     setSheet(null);
     router.replace(`/reader/${n.bookId}/${n.chapter}`);
   };
@@ -343,7 +484,7 @@ export default function ReaderScreen() {
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
-          Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+          !selectingWords.current && Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_, g) => {
           if (Math.abs(g.dx) < 56 || Math.abs(g.dx) < Math.abs(g.dy)) return;
@@ -478,7 +619,7 @@ export default function ReaderScreen() {
   // The tappable verse body — used in verse-lines mode and for poetry verses in
   // paragraph mode. Headings and notes are rendered by the caller.
   const renderVerseBlock = (v: Verse) => {
-    const hl = data.highlights[refKey(bookId, chapter, v.verse)];
+    const hl = verseColors.get(v.verse);
     const active = selected.includes(v.verse) || flash === v.verse;
     const hasCompare = !!(compareTranslation && compareMap[v.verse]);
     if (v.lines.length === 0 && !hasCompare) return null;
@@ -487,7 +628,7 @@ export default function ReaderScreen() {
         key={`vb-${v.verse}`}
         onPress={() => toggleVerse(v.verse)}
         style={[styles.verseRow, active && { backgroundColor: theme.accentSoft }]}>
-        {renderLines(v, hl?.color, chapterNotes.has(v.verse) ? noteMarker(v.verse) : undefined)}
+        {renderLines(v, hl, chapterNotes.has(v.verse) ? noteMarker(v.verse) : undefined)}
         {hasCompare ? (
           <ThemedText
             type="bodySerif"
@@ -504,11 +645,7 @@ export default function ReaderScreen() {
 
   const renderNote = (note: Note) => (
     <Pressable
-      onPress={() => {
-        setSelected([note.verse]);
-        setNoteText(note.text);
-        setSheet('note');
-      }}
+      onPress={() => editNote(note.verse)}
       style={[styles.noteBlock, { backgroundColor: theme.accentSoft }]}>
       <ThemedText type="caption" themeColor="textSecondary" style={{ flex: 1 }}>
         {note.text}
@@ -569,7 +706,7 @@ export default function ReaderScreen() {
       }
       const body = v.lines.map((l) => l.text).join(' ');
       if (!body) return;
-      const fhl = data.highlights[refKey(bookId, chapter, v.verse)];
+      const fhl = verseColors.get(v.verse);
       const factive = selected.includes(v.verse) || flash === v.verse;
       inline.push(
         <ThemedText
@@ -577,7 +714,7 @@ export default function ReaderScreen() {
           onPress={() => toggleVerse(v.verse)}
           style={factive ? { backgroundColor: theme.accentSoft } : undefined}>
           <ThemedText style={verseNumStyle}>{v.verse} </ThemedText>
-          <ThemedText style={[bodyLineStyle, fhl && { backgroundColor: highlightBg(fhl.color, scheme) }]}>{body}</ThemedText>
+          <ThemedText style={[bodyLineStyle, fhl && { backgroundColor: highlightBg(fhl, scheme) }]}>{body}</ThemedText>
           {chapterNotes.has(v.verse) ? noteMarker(v.verse) : null}
           {'  '}
         </ThemedText>,
@@ -620,14 +757,38 @@ export default function ReaderScreen() {
           contentContainerStyle={[
             styles.content,
             { paddingTop: headerH + Spacing.three },
-            selected.length > 0 && { paddingBottom: 240 },
+            chosen.length > 0 && { paddingBottom: 260 },
           ]}
           showsVerticalScrollIndicator={false}>
           <ThemedText style={[styles.chapterTitle, { marginBottom: Spacing.four }]}>
             {book?.name} {chapter}
           </ThemedText>
 
-          {flow ? (
+          {canSelectWords ? (
+            <View
+              onLayout={(e) => {
+                textTop.current = e.nativeEvent.layout.y;
+              }}>
+              <ScriptureText
+                ref={textRef}
+                verses={verses}
+                notes={chapterNotes}
+                openNotes={openNotes}
+                compare={compareMap}
+                flow={flow}
+                scale={scale}
+                weight={weight}
+                marks={marks}
+                activeVerses={flash ? [...selected, flash] : selected}
+                onSelect={onSelectWords}
+                onTap={onTapText}
+                onVerseTops={(tops) => {
+                  verseTops.current = tops;
+                  scrollToTarget();
+                }}
+              />
+            </View>
+          ) : flow ? (
             buildSegments(verses, (verse) => chapterNotes.get(verse)).map(renderParagraphSegment)
           ) : (
             verses.map(renderVerse)
@@ -693,7 +854,7 @@ export default function ReaderScreen() {
       </Animated.View>
 
       {/* selection action bar (non-modal, so verses stay tappable) */}
-      {selected.length > 0 ? (
+      {chosen.length > 0 ? (
         <View
           style={[
             styles.actionBar,
@@ -701,10 +862,17 @@ export default function ReaderScreen() {
           ]}>
           <View style={styles.actionBarInner}>
             <View style={styles.barHeader}>
-              <ThemedText type="h3" numberOfLines={1} style={{ flex: 1 }}>
-                {selectionLabel}
-              </ThemedText>
-              <IconButton icon={X} onPress={() => setSelected([])} accessibilityLabel="Clear selection" />
+              <View style={styles.flex}>
+                <ThemedText type="h3" numberOfLines={1}>
+                  {selectionLabel}
+                </ThemedText>
+                {part ? (
+                  <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
+                    “{rangeText(text, part)}”
+                  </ThemedText>
+                ) : null}
+              </View>
+              <IconButton icon={X} onPress={deselect} accessibilityLabel="Clear selection" />
             </View>
             <View style={styles.swatches}>
               {HIGHLIGHT_COLORS.map((c) => (
@@ -742,7 +910,7 @@ export default function ReaderScreen() {
       {/* note editor */}
       <Sheet
         visible={sheet === 'note'}
-        onClose={() => setSheet(null)}
+        onClose={closeSheet}
         title={noteVerse != null ? `Note · ${formatRef(bookId, chapter, noteVerse)}` : 'Note'}>
         <TextField value={noteText} onChangeText={setNoteText} placeholder="Write a personal note…" multiline autoFocus />
         <View style={{ flexDirection: 'row', gap: Spacing.two }}>
@@ -752,7 +920,7 @@ export default function ReaderScreen() {
               title="Delete"
               onPress={() => {
                 if (existingNote) actions.deleteNote(existingNote.id);
-                setSelected([]);
+                deselect();
                 setSheet(null);
               }}
             />
@@ -761,7 +929,7 @@ export default function ReaderScreen() {
         </View>
       </Sheet>
 
-      <DeckPicker visible={sheet === 'deck'} passage={passage} onClose={() => setSheet(null)} onPicked={addToDeck} />
+      <DeckPicker visible={sheet === 'deck'} passage={passage} onClose={closeSheet} onPicked={addToDeck} />
 
       <TranslationSheet
         visible={showTranslation}
