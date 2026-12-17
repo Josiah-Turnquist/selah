@@ -32,6 +32,7 @@ import {
   type Deck,
   type DeckKind,
   type Friend,
+  type PhraseHighlight,
   type PrayerList,
   type ReaderWeight,
 } from '@/lib/store/types';
@@ -57,6 +58,7 @@ function hydrateParsed(p: any): AppData {
     settings: { ...base.settings, ...(p.settings && typeof p.settings === 'object' ? p.settings : {}) },
     lastRead: p.lastRead ?? base.lastRead,
     highlights: p.highlights && typeof p.highlights === 'object' ? p.highlights : {},
+    phrases: Array.isArray(p.phrases) ? p.phrases : [],
     notes: Array.isArray(p.notes) ? p.notes : [],
     plans: Array.isArray(p.plans) ? p.plans : [],
     prayerLists: Array.isArray(p.prayerLists) ? p.prayerLists : base.prayerLists,
@@ -99,6 +101,7 @@ export type Actions = {
   setLastRead: (bookId: number, chapter: number) => void;
   // highlights + notes
   setHighlight: (bookId: number, chapter: number, verse: number, color: HighlightColor | null) => void;
+  editPhrases: (edit: (phrases: PhraseHighlight[]) => PhraseHighlight[]) => void;
   upsertNote: (bookId: number, chapter: number, verse: number, text: string) => void;
   deleteNote: (id: string) => void;
   // reading plans
@@ -233,6 +236,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           else delete highlights[key];
           return { ...p, highlights };
         }),
+      editPhrases: (edit) => update((p) => ({ ...p, phrases: edit(p.phrases) })),
 
       upsertNote: (bookId, chapter, verse, text) =>
         update((p) => {

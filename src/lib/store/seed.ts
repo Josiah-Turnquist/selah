@@ -104,6 +104,7 @@ export function defaultData(): AppData {
     },
     lastRead: null,
     highlights: {},
+    phrases: [],
     notes: [],
     plans: [plan],
     prayerLists: [dailyPrayers, peoplePrayers],

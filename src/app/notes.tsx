@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { canSelectWords } from '@/components/scripture-text';
 import { ThemedText } from '@/components/themed-text';
 import { TextField } from '@/components/ui/field';
 import { EmptyState, IconButton } from '@/components/ui/primitives';
@@ -32,10 +33,23 @@ export default function NotesScreen() {
 
   const [filter, setFilter] = useState('');
 
-  const highlights = Object.entries(data.highlights)
-    .map(([key, h]) => ({ key, ref: parseRefKey(key), color: h.color, createdAt: h.createdAt }))
-    .filter((e) => e.ref)
-    .sort((a, b) => b.createdAt - a.createdAt);
+  const highlights = [
+    ...Object.entries(data.highlights).flatMap(([key, h]) => {
+      const ref = parseRefKey(key);
+      if (!ref) return [];
+      const remove = () => actions.setHighlight(ref.bookId, ref.chapter, ref.verse, null);
+      return [{ key, ref, label: formatRef(ref.bookId, ref.chapter, ref.verse), words: '', ...h, remove }];
+    }),
+    ...data.phrases.map((p) => ({
+      key: p.id,
+      ref: { bookId: p.bookId, chapter: p.chapter, verse: p.verse },
+      label: formatRef(p.bookId, p.chapter, p.verse) + (p.endVerse > p.verse ? `-${p.endVerse}` : ''),
+      words: p.text,
+      color: p.color,
+      createdAt: p.createdAt,
+      remove: () => actions.editPhrases((all) => all.filter((x) => x.id !== p.id)),
+    })),
+  ].sort((a, b) => b.createdAt - a.createdAt);
 
   const f = filter.trim().toLowerCase();
   const matchRef = (bookId: number, chapter: number, verse: number) =>
@@ -43,7 +57,9 @@ export default function NotesScreen() {
   const visibleNotes = f
     ? data.notes.filter((n) => n.text.toLowerCase().includes(f) || matchRef(n.bookId, n.chapter, n.verse))
     : data.notes;
-  const visibleHighlights = f ? highlights.filter((e) => e.ref && matchRef(e.ref.bookId, e.ref.chapter, e.ref.verse)) : highlights;
+  const visibleHighlights = f
+    ? highlights.filter((e) => e.label.toLowerCase().includes(f) || e.words.toLowerCase().includes(f))
+    : highlights;
 
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
@@ -122,7 +138,15 @@ export default function NotesScreen() {
             ))
           )
         ) : highlights.length === 0 ? (
-          <EmptyState icon={Highlighter} title="No highlights yet" subtitle="Select a verse in the reader and choose a highlight color." />
+          <EmptyState
+            icon={Highlighter}
+            title="No highlights yet"
+            subtitle={
+              canSelectWords
+                ? 'Tap a verse in the reader, or hold a word and drag, then choose a color.'
+                : 'Select a verse in the reader and choose a highlight color.'
+            }
+          />
         ) : visibleHighlights.length === 0 ? (
           <ThemedText type="small" themeColor="textTertiary" style={styles.noMatch}>
             No highlights match “{filter.trim()}”
@@ -131,15 +155,20 @@ export default function NotesScreen() {
           visibleHighlights.map((e) => (
             <Pressable
               key={e.key}
-              onPress={() => e.ref && openVerse(e.ref.bookId, e.ref.chapter, e.ref.verse)}
-              accessibilityLabel={e.ref ? `Open ${formatRef(e.ref.bookId, e.ref.chapter, e.ref.verse)}` : undefined}
+              onPress={() => openVerse(e.ref.bookId, e.ref.chapter, e.ref.verse)}
+              accessibilityLabel={`Open ${e.label}`}
               style={({ pressed }) => [styles.hlRow, { borderBottomColor: theme.border }, pressed && { opacity: 0.6 }]}>
               <View style={[styles.swatchDot, { backgroundColor: Highlights[e.color].dot }]} />
-              <ThemedText type="body" style={{ flex: 1 }}>
-                {e.ref ? formatRef(e.ref.bookId, e.ref.chapter, e.ref.verse) : ''}
-              </ThemedText>
+              <View style={styles.flex}>
+                <ThemedText type="body">{e.label}</ThemedText>
+                {e.words ? (
+                  <ThemedText type="caption" themeColor="textSecondary" numberOfLines={2}>
+                    “{e.words}”
+                  </ThemedText>
+                ) : null}
+              </View>
               <Pressable
-                onPress={() => e.ref && actions.setHighlight(e.ref.bookId, e.ref.chapter, e.ref.verse, null)}
+                onPress={e.remove}
                 hitSlop={8}
                 accessibilityLabel="Remove highlight">
                 <X size={16} color={theme.textTertiary} />

@@ -20,6 +20,21 @@ export type Settings = {
 
 export type Highlight = { color: HighlightColor; createdAt: number };
 
+/** A highlight on part of a verse (or running across a few). See lib/bible/phrases. */
+export type PhraseHighlight = {
+  id: string;
+  bookId: number;
+  chapter: number;
+  translation: string; // word positions only mean something in this translation
+  verse: number;
+  start: number;
+  endVerse: number;
+  end: number;
+  text: string; // the words themselves, to re-find them if the translation's text shifts
+  color: HighlightColor;
+  createdAt: number;
+};
+
 export type Note = {
   id: string;
   bookId: number;
@@ -117,6 +132,7 @@ export type AppData = {
   settings: Settings;
   lastRead: { bookId: number; chapter: number } | null;
   highlights: Record<string, Highlight>; // refKey -> highlight
+  phrases: PhraseHighlight[]; // highlights on part of a verse
   notes: Note[];
   plans: PlanProgress[];
   prayerLists: PrayerList[];

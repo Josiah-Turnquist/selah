@@ -5,8 +5,8 @@
 
 import type { CardRef, Deck } from '@/lib/store/types';
 
-/** A reader selection on its way into a deck. */
-export type Passage = { label: string; ref: CardRef; verses: number };
+/** A reader selection on its way into a deck. `part` holds the words when it's less than whole verses. */
+export type Passage = { label: string; ref: CardRef; verses: number; part?: string };
 
 /** "Psalm 23:1" names one verse; "John 3:16-18" and "John 3:3, 5" don't. */
 const singleVerseLabel = (front: string) => /:\s*\d+\s*$/.test(front);
@@ -15,6 +15,7 @@ const singleVerseLabel = (front: string) => /:\s*\d+\s*$/.test(front);
  * Whether the deck already holds this passage: a card starting on the same
  * verse with the same span. Single verses match on the reference alone, so the
  * starter deck's "Psalm 23:1" still counts against the reader's "Psalms 23:1".
+ * Part of a verse only matches a card with those same words.
  */
 export function hasPassage(deck: Deck, p: Passage): boolean {
   return deck.cards.some(
@@ -23,7 +24,9 @@ export function hasPassage(deck: Deck, p: Passage): boolean {
       c.ref.bookId === p.ref.bookId &&
       c.ref.chapter === p.ref.chapter &&
       c.ref.verse === p.ref.verse &&
-      (c.front === p.label || (p.verses === 1 && singleVerseLabel(c.front))),
+      (p.part != null
+        ? c.front === p.label && c.back === p.part
+        : c.front === p.label || (p.verses === 1 && singleVerseLabel(c.front))),
   );
 }
 
