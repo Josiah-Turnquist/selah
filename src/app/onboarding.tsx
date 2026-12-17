@@ -46,7 +46,7 @@ export default function Onboarding() {
     }
     actions.setOnboarded(true);
     tapSuccess();
-    router.replace('/read');
+    router.replace('/home');
   };
   const next = () => (step < STEPS - 1 ? setStep((s) => s + 1) : finish());
   const back = () => setStep((s) => Math.max(0, s - 1));
